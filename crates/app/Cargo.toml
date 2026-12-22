@@ -1,9 +1,18 @@
 [package]
 name = "deskmate"
-description = "Platform Bluetooth layer and the command-line probe"
+description = "Deskmate for Edifier: the window, the tray, Bluetooth and the command-line probe"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[[bin]]
+name = "deskmate"
+path = "src/main.rs"
+
+[features]
+# Serve the built UI from inside the exe. Release builds turn this on; without it the window
+# loads the Vite dev server (`npm run tauri dev`).
+custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 deskmate-core = { path = "../core" }
@@ -12,6 +21,15 @@ btleplug = "0.13"
 futures = "0.3"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+sys-locale = "0.3.2"
+serde = { version = "1.0.230", features = ["derive"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
+
+[build-dependencies]
+tauri-build = "2"

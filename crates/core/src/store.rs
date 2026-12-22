@@ -30,12 +30,32 @@ impl Default for Hotkeys {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    En,
+    #[default]
+    Vi,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Data {
     /// Keyed by model, so a curve is only ever offered to the model it was made on.
     curves: BTreeMap<String, Vec<SavedCurve>>,
     hotkeys: Hotkeys,
+    /// `None` follows the system's language.
+    language: Option<Language>,
+    theme: Theme,
 }
 
 #[derive(Debug, Default)]
@@ -75,6 +95,22 @@ impl Store {
 
     pub fn hotkeys(&self) -> &Hotkeys {
         &self.data.hotkeys
+    }
+
+    pub fn language(&self) -> Option<Language> {
+        self.data.language
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.data.theme
+    }
+
+    pub fn set_language(&mut self, language: Language) -> Result<(), Message> {
+        self.change(|data| data.language = Some(language))
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) -> Result<(), Message> {
+        self.change(|data| data.theme = theme)
     }
 
     pub fn add_curve(&mut self, model: &str, mut curve: SavedCurve) -> Result<(), Message> {

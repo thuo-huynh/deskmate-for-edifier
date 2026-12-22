@@ -18,4 +18,4 @@ pub use fake::{FakeHandle, FakeSpeaker};
 pub use link::{LinkError, OpenedLink, SpeakerLink};
 pub use profile::{M60, M90, SpeakerProfile, is_connex_service, profile_for_service};
 pub use runner::run;
-pub use store::{Hotkeys, SavedCurve, Store};
+pub use store::{Hotkeys, Language, SavedCurve, Store, Theme};

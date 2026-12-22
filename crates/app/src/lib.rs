@@ -1,4 +1,4 @@
-//! The platform layer. The window (not built yet) will live here too.
+//! The platform layer, shared by the app and the probe.
 
 mod ble;
 pub mod probe;

@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+/* Colour tokens from DESIGN.md. Dark is the base; light follows the system unless chosen. */
+:root {
+  --panel: #121212;
+  --card-2: #262626;
+  --line-2: #3e3e3e;
+  --text: #ffffff;
+  --muted: #a7a7a7;
+  --accent: #1ee6a0;
+  --on-accent: #000000;
+  --warn: #ffc14d;
+  --warn-soft: #3a2b08;
+  --bad: #ff8a80;
+  --bad-soft: #3d1715;
+  --soft: #10332a;
+  --knob: #ffffff;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --panel: #ffffff;
+  --card-2: #e9ebee;
+  --line-2: #cfd2d8;
+  --text: #121212;
+  --muted: #5c5f66;
+  --accent: #0a7a55;
+  --on-accent: #ffffff;
+  --warn: #8a5200;
+  --warn-soft: #fdf0d8;
+  --bad: #b42d09;
+  --bad-soft: #fde8e2;
+  --soft: #dff3ea;
+  --knob: #121212;
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --color-panel: var(--panel);
+  --color-card-2: var(--card-2);
+  --color-line-2: var(--line-2);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-soft: var(--soft);
+  --color-knob: var(--knob);
+}
+
+@layer base {
+  body {
+    @apply bg-panel font-sans text-sm text-ink select-none;
+  }
+  button,
+  input[type="range"],
+  input[type="checkbox"] {
+    cursor: pointer;
+  }
+  :focus-visible,
+  .fader:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.volume {
+  appearance: none;
+  height: 24px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--line-2) var(--fill)) center / 100% 4px no-repeat;
+}
+.volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px #777;
+}
+
+/* The native range under a fader: it takes the pointer and the keyboard. */
+.fader input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  opacity: 0;
+  cursor: ns-resize;
+}

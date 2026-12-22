@@ -382,6 +382,10 @@ impl Controller {
             // The runner owns the link; see `run`.
             Action::Release | Action::TakeBack => {}
             Action::DismissMessage => self.message = None,
+            Action::SetLanguage { language } => {
+                self.message = self.store.set_language(language).err();
+            }
+            Action::SetTheme { theme } => self.message = self.store.set_theme(theme).err(),
             Action::SetPreset { preset } => {
                 if self.offers(|p| p.presets, preset) {
                     self.write(Write::Preset(preset), now);
@@ -495,6 +499,8 @@ impl Controller {
         let mut snapshot = Snapshot {
             link: self.link,
             hotkeys: self.store.hotkeys().clone(),
+            language: self.store.language(),
+            theme: self.store.theme(),
             message: self.message,
             ..Snapshot::default()
         };

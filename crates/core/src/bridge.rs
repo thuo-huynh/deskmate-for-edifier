@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::store::Hotkeys;
+use crate::store::{Hotkeys, Language, Theme};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -86,6 +86,9 @@ pub struct Snapshot {
     /// Saved Curves of this model only.
     pub saved_curves: Vec<String>,
     pub hotkeys: Hotkeys,
+    /// `None` follows the system's language.
+    pub language: Option<Language>,
+    pub theme: Theme,
     pub message: Option<Message>,
     /// Text to copy, for an Unknown Speaker only.
     pub report: Option<String>,
@@ -110,4 +113,6 @@ pub enum Action {
     CycleInput,
     SetHotkeys { preset: String, input: String },
     DismissMessage,
+    SetLanguage { language: Language },
+    SetTheme { theme: Theme },
 }
