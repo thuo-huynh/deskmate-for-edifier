@@ -1,0 +1,3 @@
+/target
+*.jsonl
+!crates/core/tests/fixtures/*.jsonl

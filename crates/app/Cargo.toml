@@ -1,0 +1,17 @@
+[package]
+name = "deskmate"
+description = "Platform Bluetooth layer and the command-line probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+deskmate-core = { path = "../core" }
+deskmate-protocol = { path = "../protocol" }
+btleplug = "0.13"
+futures = "0.3"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
