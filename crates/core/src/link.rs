@@ -4,7 +4,7 @@ use tokio::sync::mpsc;
 
 /// An open Speaker Link.
 #[derive(Debug)]
-pub struct Connection {
+pub struct OpenedLink {
     /// Lower-case UUID of the Speaker's ConneX control service.
     pub service: String,
     /// Raw notification chunks. The channel closes when the link drops.
@@ -28,11 +28,11 @@ impl std::fmt::Display for LinkError {
 
 impl std::error::Error for LinkError {}
 
-/// The app's control connection to a Speaker. The platform layer implements it over Bluetooth LE.
+/// The app's control opened to a Speaker. The platform layer implements it over Bluetooth LE.
 pub trait SpeakerLink: Send {
     /// Finds a Speaker and opens the link. The future may be dropped half way; `close` must then
     /// still clean up.
-    fn open(&mut self) -> impl Future<Output = Result<Connection, LinkError>> + Send;
+    fn open(&mut self) -> impl Future<Output = Result<OpenedLink, LinkError>> + Send;
     fn send(&mut self, frame: &[u8]) -> impl Future<Output = Result<(), LinkError>> + Send;
     fn close(&mut self) -> impl Future<Output = ()> + Send;
 }

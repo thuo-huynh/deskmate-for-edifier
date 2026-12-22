@@ -1,10 +1,10 @@
 //! The Speaker's state and the writes waiting to be read back. No I/O: the runner feeds it events
 //! and the time, and sends whatever it puts in the outbox.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use deskmate_protocol::{BandRecord, CustomEq, Event, Request};
+use deskmate_protocol::{BandRecord, CustomEq, Event, Frame, Opcode, Request, parse_event};
 use tokio::time::Instant;
 
 use crate::bridge::{
@@ -18,6 +18,11 @@ const REQUERY_EVERY: Duration = Duration::from_millis(500);
 /// The Speaker needs about 3 seconds before an Input Source reads back.
 const INPUT_TIMEOUT: Duration = Duration::from_millis(3500);
 const INPUT_REQUERY_EVERY: Duration = Duration::from_secs(1);
+/// Bluetooth may lose a reply, so anything still unread after connecting is asked for again.
+const RETRY_UNREAD_AFTER: Duration = Duration::from_secs(2);
+const UNREAD_RETRIES: u8 = 3;
+/// The last read-back after a write timed out gets this long to arrive.
+const LAST_CHANCE: Duration = Duration::from_millis(500);
 const SMART_LIGHT_INDEX: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +76,7 @@ struct Pending {
     write: Write,
     deadline: Instant,
     requery_at: Instant,
+    last_chance: bool,
 }
 
 /// What the Speaker last reported.
@@ -95,6 +101,10 @@ pub struct Controller {
     reported: Reported,
     pending: Vec<Pending>,
     outbox: VecDeque<Request>,
+    /// When to ask again for what has not been read, and how often that is left.
+    unread: Option<(Instant, u8)>,
+    /// Payload of each reply as received, for an Unknown Speaker's report.
+    replies: BTreeMap<u8, Vec<u8>>,
     message: Option<Message>,
 }
 
@@ -107,6 +117,8 @@ impl Controller {
             reported: Reported::default(),
             pending: Vec::new(),
             outbox: VecDeque::new(),
+            unread: None,
+            replies: BTreeMap::new(),
             message: None,
         }
     }
@@ -115,24 +127,33 @@ impl Controller {
         self.link
     }
 
-    pub(crate) fn linked(&mut self, service: &str) {
+    pub(crate) fn linked(&mut self, service: &str, now: Instant) {
         self.forget_speaker();
         self.link = LinkState::Linked;
         self.profile = profile_for_service(service);
-        for query in [
-            Request::Name,
-            Request::Firmware,
-            Request::Capabilities,
-            Request::Preset,
-            Request::CustomEq,
-        ] {
-            self.send(query);
-        }
+        self.ask_unread();
+        self.unread = Some((now + RETRY_UNREAD_AFTER, UNREAD_RETRIES));
+    }
+
+    fn ask_unread(&mut self) {
+        let r = &self.reported;
+        let mut queries = vec![
+            (r.name.is_none(), Request::Name),
+            (r.firmware.is_none(), Request::Firmware),
+            (r.capabilities.is_none(), Request::Capabilities),
+            (r.preset.is_none(), Request::Preset),
+            (r.eq.is_none(), Request::CustomEq),
+        ];
         if let Some(profile) = self.profile {
-            self.send(Request::Volume);
-            self.send(Request::Input);
+            queries.push((r.volume.is_none(), Request::Volume));
+            queries.push((r.input.is_none(), Request::Input));
             if profile.smart_light {
-                self.send(Request::SmartLight);
+                queries.push((r.smart_light.is_none(), Request::SmartLight));
+            }
+        }
+        for (unread, query) in queries {
+            if unread {
+                self.send(query);
             }
         }
     }
@@ -148,11 +169,16 @@ impl Controller {
         self.reported = Reported::default();
         self.pending.clear();
         self.outbox.clear();
+        self.unread = None;
+        self.replies.clear();
     }
 
     /// The only way anything reaches the Speaker. An Unknown Speaker gets queries only (ADR 0005).
     fn send(&mut self, request: Request) {
         if request.is_query() || self.profile.is_some() {
+            // A newer write or a repeated query supersedes the one still waiting, so dragging a
+            // fader cannot build a backlog.
+            self.outbox.retain(|queued| !supersedes(&request, queued));
             self.outbox.push_back(request);
         }
     }
@@ -161,10 +187,31 @@ impl Controller {
         self.outbox.pop_front()
     }
 
-    pub(crate) fn event(&mut self, event: Event) {
+    pub(crate) fn has_requests(&self) -> bool {
+        !self.outbox.is_empty()
+    }
+
+    pub(crate) fn frame(&mut self, frame: &Frame) {
+        const REPORTED: [u8; 5] = [
+            Opcode::NAME,
+            Opcode::FIRMWARE,
+            Opcode::CAPABILITIES,
+            Opcode::QUERY_PRESET,
+            Opcode::QUERY_EQ,
+        ];
         if self.link != LinkState::Linked {
             return;
         }
+        // Only what was asked for: other notifications can name the owner's phone.
+        if REPORTED.contains(&frame.opcode) {
+            self.replies.insert(frame.opcode, frame.payload.clone());
+        }
+        if let Some(event) = parse_event(frame) {
+            self.event(event);
+        }
+    }
+
+    fn event(&mut self, event: Event) {
         let answered = match event {
             Event::Name(name) => {
                 self.reported.name = Some(name);
@@ -210,6 +257,7 @@ impl Controller {
         self.pending
             .iter()
             .map(|p| p.deadline.min(p.requery_at))
+            .chain(self.unread.map(|(at, _)| at))
             .min()
     }
 
@@ -218,6 +266,13 @@ impl Controller {
         let mut failed = None;
         self.pending.retain_mut(|p| {
             if now >= p.deadline {
+                if !p.last_chance {
+                    p.last_chance = true;
+                    p.deadline = now + LAST_CHANCE;
+                    p.requery_at = p.deadline;
+                    queries.push(p.write.query());
+                    return true;
+                }
                 failed = Some(p.write.failure());
                 return false;
             }
@@ -232,6 +287,12 @@ impl Controller {
         self.message = failed.or(self.message);
         for query in queries {
             self.send(query);
+        }
+        if let Some((at, left)) = self.unread
+            && now >= at
+        {
+            self.ask_unread();
+            self.unread = (left > 1).then(|| (now + RETRY_UNREAD_AFTER, left - 1));
         }
     }
 
@@ -265,6 +326,7 @@ impl Controller {
             write,
             deadline: now + timeout,
             requery_at: now + requery,
+            last_chance: false,
         });
     }
 
@@ -513,16 +575,31 @@ impl Controller {
                 .collect();
             format!("format {:02X}, {}", eq.format, bands.join(", "))
         });
-        let capabilities = r.capabilities.as_ref().map_or_else(unread, |bytes| {
-            let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
-            hex.join(" ")
-        });
+        let replies: String = self
+            .replies
+            .iter()
+            .map(|(opcode, payload)| format!("\n  {opcode:02X}: {}", hex(payload)))
+            .collect();
+        let capabilities = r.capabilities.as_deref().map_or_else(unread, hex);
         format!(
-            "Unknown Speaker\nName: {}\nFirmware: {}\nCapabilities: {capabilities}\nPreset: {}\nCustom EQ: {eq}\n",
+            "Unknown Speaker\nName: {}\nFirmware: {}\nCapabilities: {capabilities}\nPreset: {}\nCustom EQ: {eq}\nReplies:{replies}\n",
             r.name.clone().unwrap_or_else(unread),
             r.firmware.clone().unwrap_or_else(unread),
             r.preset.map_or_else(unread, |p| p.to_string()),
         )
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let pairs: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
+    pairs.join(" ")
+}
+
+fn supersedes(new: &Request, queued: &Request) -> bool {
+    match (new, queued) {
+        (Request::SetBand(a), Request::SetBand(b)) => a.index == b.index,
+        _ if new.is_query() => new == queued,
+        _ => std::mem::discriminant(new) == std::mem::discriminant(queued),
     }
 }
 

@@ -7,7 +7,7 @@ use deskmate_protocol::{Frame, Header, Opcode, Reassembler, parse_event};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::link::{Connection, LinkError, SpeakerLink};
+use crate::link::{LinkError, OpenedLink, SpeakerLink};
 use crate::profile::{M60, M90};
 use crate::recording::{self, Direction};
 
@@ -20,12 +20,16 @@ struct State {
     notifications: Option<mpsc::Sender<Vec<u8>>>,
     absent: bool,
     ignore_writes: bool,
+    lose_reply: Option<u8>,
     input_delay: Duration,
     switching: Option<(Instant, Vec<u8>)>,
 }
 
 impl State {
     fn reply(&mut self, opcode: u8, payload: Vec<u8>) {
+        if self.lose_reply.take_if(|lost| *lost == opcode).is_some() {
+            return;
+        }
         let frame = Frame {
             header: Header::Reply,
             opcode,
@@ -109,6 +113,10 @@ pub struct FakeHandle {
     state: Arc<Mutex<State>>,
 }
 
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().expect("fake speaker lock")
+}
+
 impl FakeSpeaker {
     fn new(service: &str, replies: Vec<(u8, Vec<u8>)>) -> Self {
         let state = State {
@@ -189,13 +197,13 @@ impl FakeSpeaker {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().expect("fake speaker lock")
+        lock(&self.state)
     }
 }
 
 impl FakeHandle {
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().expect("fake speaker lock")
+        lock(&self.state)
     }
 
     /// Every frame the app sent, oldest first.
@@ -231,6 +239,11 @@ impl FakeHandle {
         self.lock().ignore_writes = ignore;
     }
 
+    /// The next reply with this opcode never arrives.
+    pub fn lose_next_reply(&self, opcode: u8) {
+        self.lock().lose_reply = Some(opcode);
+    }
+
     /// How long an Input Source takes to read back.
     pub fn set_input_delay(&self, delay: Duration) {
         self.lock().input_delay = delay;
@@ -245,14 +258,14 @@ impl FakeHandle {
 }
 
 impl SpeakerLink for FakeSpeaker {
-    async fn open(&mut self) -> Result<Connection, LinkError> {
+    async fn open(&mut self) -> Result<OpenedLink, LinkError> {
         let mut state = self.lock();
         if state.absent {
             return Err(LinkError::NotFound);
         }
         let (sender, notifications) = mpsc::channel(64);
         state.notifications = Some(sender);
-        Ok(Connection {
+        Ok(OpenedLink {
             service: state.service.clone(),
             notifications,
         })

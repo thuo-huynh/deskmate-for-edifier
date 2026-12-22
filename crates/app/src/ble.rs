@@ -6,7 +6,7 @@ use btleplug::api::{
     Central, CentralEvent, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType,
 };
 use btleplug::platform::{Adapter, Manager, Peripheral};
-use deskmate_core::{Connection, LinkError, SpeakerLink, is_connex_service};
+use deskmate_core::{LinkError, OpenedLink, SpeakerLink, is_connex_service};
 use deskmate_protocol::{EDIFIER_COMPANY_ID, Frame, Reassembler, payload_key, xor_payload};
 use futures::StreamExt;
 use tokio::sync::mpsc;
@@ -14,8 +14,9 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 const SCAN_FOR: Duration = Duration::from_secs(20);
-/// An idle M60 has taken about 30 seconds to accept a connection.
+/// An idle M60 has taken about 30 seconds to accept a opened.
 const CONNECT_WITHIN: Duration = Duration::from_secs(35);
+const WRITE_WITHIN: Duration = Duration::from_secs(3);
 const BETWEEN_WRITES: Duration = Duration::from_millis(60);
 const NOTIFY: &str = "48090001-1a48-11e9-ab14-d663bd873d93";
 const WRITE: &str = "48090002-1a48-11e9-ab14-d663bd873d93";
@@ -28,6 +29,8 @@ const ADVERTISED: [&str; 2] = [
 
 #[derive(Default)]
 pub struct BleLink {
+    /// Kept while linked: dropping it ends btleplug's events, which reads as a disconnect.
+    adapter: Option<Adapter>,
     peripheral: Option<Peripheral>,
     write: Option<Characteristic>,
     key: Option<u8>,
@@ -70,13 +73,24 @@ async fn candidates(adapter: &Adapter) -> Result<Vec<(Peripheral, Option<u8>)>, 
 }
 
 impl BleLink {
+    async fn disconnect(&mut self) {
+        if let Some(task) = self.forwarder.take() {
+            task.abort();
+        }
+        self.write = None;
+        self.key = None;
+        if let Some(peripheral) = self.peripheral.take() {
+            let _ = peripheral.disconnect().await;
+        }
+    }
+
     /// Connects and subscribes. `Ok(None)` if this is not a ConneX Speaker.
     async fn connect(
         &mut self,
         adapter: &Adapter,
         peripheral: Peripheral,
         key: Option<u8>,
-    ) -> Result<Option<Connection>, LinkError> {
+    ) -> Result<Option<OpenedLink>, LinkError> {
         // Stored first, so `close` disconnects even if this future is dropped half way.
         self.peripheral = Some(peripheral.clone());
         timeout(CONNECT_WITHIN, async {
@@ -149,7 +163,7 @@ impl BleLink {
                 }
             }
         }));
-        Ok(Some(Connection {
+        Ok(Some(OpenedLink {
             service: service.uuid.to_string(),
             notifications,
         }))
@@ -157,7 +171,7 @@ impl BleLink {
 }
 
 impl SpeakerLink for BleLink {
-    async fn open(&mut self) -> Result<Connection, LinkError> {
+    async fn open(&mut self) -> Result<OpenedLink, LinkError> {
         self.close().await;
         let manager = Manager::new().await.map_err(failed)?;
         let adapter = manager
@@ -167,6 +181,8 @@ impl SpeakerLink for BleLink {
             .into_iter()
             .next()
             .ok_or_else(|| LinkError::Failed("this computer has no Bluetooth adapter".into()))?;
+        // Stored before scanning, so `close` stops the scan if this future is dropped.
+        self.adapter = Some(adapter.clone());
         adapter
             .start_scan(ScanFilter::default())
             .await
@@ -186,11 +202,11 @@ impl SpeakerLink for BleLink {
                 }
                 let id = peripheral.id();
                 match self.connect(&adapter, peripheral, key).await {
-                    Ok(Some(connection)) => break 'scan Ok(connection),
+                    Ok(Some(opened)) => break 'scan Ok(opened),
                     Ok(None) => rejected.push(id),
                     Err(error) => last_error = error,
                 }
-                self.close().await;
+                self.disconnect().await;
             }
         };
         let _ = adapter.stop_scan().await;
@@ -208,22 +224,22 @@ impl SpeakerLink for BleLink {
                 xor_payload(frame, key).encode()
             }
         };
-        peripheral
-            .write(write, &wire, WriteType::WithoutResponse)
-            .await
-            .map_err(failed)?;
+        // A hung write must not keep the app from a Release.
+        timeout(
+            WRITE_WITHIN,
+            peripheral.write(write, &wire, WriteType::WithoutResponse),
+        )
+        .await
+        .map_err(|_| LinkError::Failed("writing took too long".into()))?
+        .map_err(failed)?;
         sleep(BETWEEN_WRITES).await;
         Ok(())
     }
 
     async fn close(&mut self) {
-        if let Some(task) = self.forwarder.take() {
-            task.abort();
-        }
-        self.write = None;
-        self.key = None;
-        if let Some(peripheral) = self.peripheral.take() {
-            let _ = peripheral.disconnect().await;
+        self.disconnect().await;
+        if let Some(adapter) = self.adapter.take() {
+            let _ = adapter.stop_scan().await;
         }
     }
 }

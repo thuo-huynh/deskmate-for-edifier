@@ -402,3 +402,27 @@ async fn an_m90_has_nine_unverified_bands_and_its_own_frames() {
         ]
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_first_reply_is_asked_for_again() {
+    let speaker = FakeSpeaker::m60();
+    speaker.handle().lose_next_reply(Opcode::QUERY_EQ);
+    let app = App::start(speaker).await;
+    assert!(app.gains().is_empty());
+    app.wait(3 * SECOND).await;
+    assert_eq!(app.gains().len(), 6);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_burst_of_edits_to_one_band_sends_only_the_latest() {
+    let app = App::m60().await;
+    app.speaker.clear_received();
+    for gain_db in [0.5, 1.0, 1.5] {
+        app.actions
+            .try_send(Action::SetBandGain { index: 0, gain_db })
+            .unwrap();
+    }
+    app.wait(SECOND).await;
+    assert_eq!(app.writes().len(), 1);
+    assert_eq!(app.gains()[0], 1.5);
+}

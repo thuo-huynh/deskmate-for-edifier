@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use deskmate_protocol::{Reassembler, parse_event};
+use deskmate_protocol::Reassembler;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::bridge::{Action, LinkState, Snapshot};
 use crate::controller::Controller;
-use crate::link::{Connection, SpeakerLink};
+use crate::link::{OpenedLink, SpeakerLink};
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
@@ -33,34 +33,32 @@ pub async fn run<L: SpeakerLink>(
         publish(&snapshots, &controller);
 
         // `None` is a tick or a notification already dealt with.
-        let action = if let Some(connection) = &mut open {
+        let action = if let Some(open_link) = &mut open {
             let mut lost = false;
-            while let Some(request) = controller.next_request() {
-                if link.send(&request.encode()).await.is_err() {
-                    lost = true;
-                    break;
-                }
-            }
             let deadline = controller.next_deadline();
             let mut action = None;
-            if !lost {
-                tokio::select! {
-                    chunk = connection.notifications.recv() => match chunk {
-                        Some(chunk) => {
-                            for frame in connection.frames.feed(&chunk) {
-                                if let Some(event) = parse_event(&frame) {
-                                    controller.event(event);
-                                }
-                            }
+            // One frame per turn, after anything waiting: a Release never queues behind writes,
+            // and newer writes replace those not yet sent.
+            tokio::select! {
+                biased;
+                received = actions.recv() => match received {
+                    Some(received) => action = Some(received),
+                    None => break,
+                },
+                chunk = open_link.notifications.recv() => match chunk {
+                    Some(chunk) => {
+                        for frame in open_link.frames.feed(&chunk) {
+                            controller.frame(&frame);
                         }
-                        None => lost = true,
-                    },
-                    received = actions.recv() => match received {
-                        Some(received) => action = Some(received),
-                        None => break,
-                    },
-                    () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
-                        controller.tick(Instant::now());
+                    }
+                    None => lost = true,
+                },
+                () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                    controller.tick(Instant::now());
+                }
+                () = std::future::ready(()), if controller.has_requests() => {
+                    if let Some(request) = controller.next_request() {
+                        lost = link.send(&request.encode()).await.is_err();
                     }
                 }
             }
@@ -87,10 +85,10 @@ pub async fn run<L: SpeakerLink>(
                 () = sleep_until(retry_at) => {
                     let (result, interrupted) = attempt(&mut link, &mut controller, &mut actions, &snapshots).await;
                     match result {
-                        Some(Ok(connection)) => {
-                            controller.linked(&connection.service);
+                        Some(Ok(opened)) => {
+                            controller.linked(&opened.service, Instant::now());
                             open = Some(Open {
-                                notifications: connection.notifications,
+                                notifications: opened.notifications,
                                 frames: Reassembler::default(),
                             });
                         }
@@ -135,7 +133,7 @@ async fn attempt<L: SpeakerLink>(
     actions: &mut mpsc::Receiver<Action>,
     snapshots: &watch::Sender<Snapshot>,
 ) -> (
-    Option<Result<Connection, crate::link::LinkError>>,
+    Option<Result<OpenedLink, crate::link::LinkError>>,
     Option<Action>,
 ) {
     let opening = link.open();

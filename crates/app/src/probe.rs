@@ -21,16 +21,16 @@ const QUERIES: [Request; 8] = [
 ];
 const ANSWER_WITHIN: Duration = Duration::from_millis(1500);
 
-pub struct Session {
+pub struct Probe {
     start: Instant,
     frames: Reassembler,
     pub records: Vec<Record>,
     pub events: Vec<Event>,
 }
 
-impl Default for Session {
+impl Default for Probe {
     fn default() -> Self {
-        Session {
+        Probe {
             start: Instant::now(),
             frames: Reassembler::default(),
             records: Vec::new(),
@@ -39,12 +39,8 @@ impl Default for Session {
     }
 }
 
-impl Session {
+impl Probe {
     fn record(&mut self, direction: Direction, bytes: &[u8]) {
-        // The connected-device notification and the Bluetooth address identify the owner.
-        if matches!(bytes, [0xBB, 0xEC, 0xAD | 0xC8, ..]) {
-            return;
-        }
         let elapsed = self.start.elapsed().as_millis() as u64;
         self.records.push(Record::new(elapsed, direction, bytes));
     }
@@ -52,9 +48,13 @@ impl Session {
     /// Records everything the Speaker says until `until` or until the link drops.
     pub async fn listen(&mut self, from: &mut mpsc::Receiver<Vec<u8>>, until: Instant) {
         while let Ok(Some(chunk)) = timeout_at(until, from.recv()).await {
-            self.record(Direction::Rx, &chunk);
             for frame in self.frames.feed(&chunk) {
+                // The connected-device notification and the Bluetooth address identify the owner.
+                if matches!(frame.opcode, 0xAD | 0xC8) {
+                    continue;
+                }
                 self.events.extend(parse_event(&frame));
+                self.record(Direction::Rx, &frame.encode());
             }
         }
     }
@@ -135,14 +135,14 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn reads_prints_and_records_without_changing_anything() {
         let mut speaker = FakeSpeaker::m60();
-        let mut connection = speaker.open().await.unwrap();
-        let mut session = Session::default();
-        session
-            .query_all(&mut speaker, &mut connection.notifications)
+        let mut opened = speaker.open().await.unwrap();
+        let mut probe = Probe::default();
+        probe
+            .query_all(&mut speaker, &mut opened.notifications)
             .await
             .unwrap();
 
-        let summary = session.summary(M60.service);
+        let summary = probe.summary(M60.service);
         for text in ["M60", "2.4.1", "Customized", "16000 Hz  +0.0 dB"] {
             assert!(summary.contains(text), "{text} missing in:\n{summary}");
         }
@@ -151,14 +151,14 @@ mod tests {
                 && QUERIES.iter().all(Request::is_query)
         );
 
-        let records = recording::parse(&session.recording());
+        let records = recording::parse(&probe.recording());
         assert_eq!(records.len(), 15, "8 sent, 7 answered");
         // The recording replays as the same Speaker.
-        let mut again = FakeSpeaker::from_recording(M60.service, &session.recording());
-        let mut connection = again.open().await.unwrap();
-        let mut replay = Session::default();
+        let mut again = FakeSpeaker::from_recording(M60.service, &probe.recording());
+        let mut opened = again.open().await.unwrap();
+        let mut replay = Probe::default();
         replay
-            .query_all(&mut again, &mut connection.notifications)
+            .query_all(&mut again, &mut opened.notifications)
             .await
             .unwrap();
         assert_eq!(replay.summary(M60.service), summary);

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use deskmate::BleLink;
-use deskmate::probe::Session;
+use deskmate::probe::Probe;
 use deskmate_core::{LinkError, SpeakerLink};
 use tokio::time::Instant;
 
@@ -28,7 +28,7 @@ fn options() -> Result<(Duration, String), String> {
 async fn probe(listen: Duration, out: &str) -> Result<(), String> {
     let mut link = BleLink::default();
     println!("Looking for a Speaker (up to a minute)...");
-    let mut connection = link.open().await.map_err(|error| {
+    let mut opened = link.open().await.map_err(|error| {
         let reason = match error {
             LinkError::NotFound => "No Speaker found.".to_string(),
             other => format!("{other}."),
@@ -43,25 +43,25 @@ async fn probe(listen: Duration, out: &str) -> Result<(), String> {
         println!("This Speaker hides its payloads; the recording holds them in the clear.");
     }
 
-    let mut session = Session::default();
-    let asked = session
-        .query_all(&mut link, &mut connection.notifications)
+    let mut probe_run = Probe::default();
+    let asked = probe_run
+        .query_all(&mut link, &mut opened.notifications)
         .await;
     if asked.is_ok() {
-        println!("\n{}\n", session.summary(&connection.service));
+        println!("\n{}\n", probe_run.summary(&opened.service));
         println!(
             "Listening for {} s: turn the volume knob and press its buttons now.",
             listen.as_secs()
         );
-        session
-            .listen(&mut connection.notifications, Instant::now() + listen)
+        probe_run
+            .listen(&mut opened.notifications, Instant::now() + listen)
             .await;
     }
     link.close().await;
 
     // Saved even after a failure: half a recording still says what went wrong.
-    std::fs::write(out, session.recording()).map_err(|e| format!("cannot write {out}: {e}"))?;
-    println!("Saved {} frames to {out}", session.records.len());
+    std::fs::write(out, probe_run.recording()).map_err(|e| format!("cannot write {out}: {e}"))?;
+    println!("Saved {} frames to {out}", probe_run.records.len());
     asked.map_err(|e| e.to_string())
 }
 
