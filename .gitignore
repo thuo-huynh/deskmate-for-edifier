@@ -1,0 +1,7 @@
+/target
+*.jsonl
+!crates/core/tests/fixtures/*.jsonl
+node_modules/
+dist/
+/crates/app/gen/
+*.tsbuildinfo
