@@ -25,10 +25,12 @@ function curve(gains: number[], max: number) {
 function Fader({
   band,
   view,
+  dragging,
   onDrag,
 }: {
   band: Band;
   view: View;
+  dragging: boolean;
   onDrag: (gain: number) => void;
 }) {
   const still = useReducedMotion();
@@ -41,7 +43,7 @@ function Fader({
           className="absolute left-[9px] size-3.5 rounded-full bg-knob"
           initial={false}
           animate={{ top: centre(band.gain_db, view.max_gain_db) - THUMB / 2 }}
-          transition={{ duration: still ? 0 : 0.22 }}
+          transition={{ duration: still || dragging ? 0 : 0.22 }}
         />
         <input
           type="range"
@@ -112,7 +114,8 @@ function SavedCurves({ view, t, act }: { view: View; t: Strings; act: (a: Action
             if (!name) return;
             if (naming === "rename" && chosen) {
               act({ type: "rename_curve", name: chosen, new_name: name });
-              setSelected(name);
+              // A taken name is refused: keep the selection, so Delete cannot hit the other curve.
+              if (!view.saved_curves.includes(name)) setSelected(name);
             } else act({ type: "save_curve", name });
             setNaming(null);
           }}
@@ -177,6 +180,7 @@ export function EqPanel({ view, t, act }: { view: View; t: Strings; act: (a: Act
               key={band.frequency}
               band={band}
               view={view}
+              dragging={i in dragged}
               onDrag={(gain_db) => {
                 setDragged((d) => ({ ...d, [i]: gain_db }));
                 act({ type: "set_band_gain", index: i, gain_db });

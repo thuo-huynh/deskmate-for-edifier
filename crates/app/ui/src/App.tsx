@@ -86,6 +86,10 @@ export function App({ backend }: { backend: Backend }) {
   const model = linked ? view.speaker?.model : null;
   const unknown = linked && !model;
   const name = settings ? t.settings : unknown ? t.unknown : model ? `Edifier ${model}` : "Edifier";
+  const firmware = linked ? view.speaker?.firmware : null;
+  // The Speaker's own name, when it says more than the model in the title.
+  const own = linked ? view.speaker?.name : null;
+  const otherName = own && !(model && own.toUpperCase().endsWith(model)) ? own : null;
   const waiting = pending(view.preset, view.volume, view.input, view.smart_light, ...view.bands);
 
   return (
@@ -95,11 +99,14 @@ export function App({ backend }: { backend: Backend }) {
         <div className="flex flex-1 flex-col">
           <strong className="text-base">{name}</strong>
           <span role="status" className="text-xs text-muted">
-            {view.demo ? `${t.demo} · ` : ""}
-            {t[LINK[view.link]]}
+            {waiting
+              ? t.pending
+              : [view.demo && t.demo, t[LINK[view.link]], otherName, firmware && `${t.firmware} ${firmware}`]
+                  .filter(Boolean)
+                  .join(" · ")}
           </span>
         </div>
-        {linked && view.speaker && !view.speaker.verified && !unknown && (
+        {linked && view.speaker && !view.speaker.verified && (
           <span className="text-[11px] font-bold text-warn">{t.unverified}</span>
         )}
         <Button variant="icon" aria-label={settings ? t.back : t.settings} onClick={() => setSettings(!settings)}>
@@ -113,14 +120,18 @@ export function App({ backend }: { backend: Backend }) {
         <Banner tone="bad" text={t[MESSAGES[view.message]]} action={[t.dismiss, () => act({ type: "dismiss_message" })]} />
       ) : view.hotkey_unavailable ? (
         <Banner tone="warn" text={t.hotkey_unavailable} />
-      ) : waiting ? (
-        <Banner tone="soft" text={t.pending} />
       ) : (
         view.demo && <Banner tone="soft" text={t.demo_body} />
       )}
 
       {settings ? (
-        <Settings view={view} t={t} act={act} setAutostart={(on) => backend.setAutostart(on)} />
+        <Settings
+          view={view}
+          t={t}
+          act={act}
+          setAutostart={(on) => backend.setAutostart(on)}
+          captureHotkey={(on) => backend.captureHotkey(on)}
+        />
       ) : !linked ? (
         <Unlinked view={view} t={t} act={act} />
       ) : unknown ? (

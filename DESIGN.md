@@ -26,7 +26,7 @@ Spotify-like look (owner's request), kept minimal: dark first, one accent, pills
 - Font: Plus Jakarta Sans, bundled (the app has no network), then "Segoe UI Variable Text", system-ui.
   The prototype shows Figtree, which has no Vietnamese letters.
 - Sizes: model name 16/700, empty-state title 24/800, body 14, pill 13/700, labels 11.
-- Spacing: window padding 20 x 24, gap between blocks 22.
+- Spacing: window padding 20 x 24, gap between blocks 16.
 - Radius: pills fully round, banner and inputs 8. No cards, borders only on chips and outlined buttons.
 - Motion (Motion library): faders follow a Saved Curve in 220 ms. Off under reduced motion.
 
@@ -42,7 +42,8 @@ chips with "+ Save" and "Reset"; volume; Input Source pills.
 - **Custom EQ**: thin curve, round thumbs, gain above, frequency below. A transparent native range
   handles pointer and keyboard.
 - **Saved Curves**: chips; click applies. Rename and delete appear under the selected chip.
-- **Banner** (one line): pending, failed (dismissable), demo.
+- **Banner** (one line): failed (dismissable), demo. "Waiting for the Speaker" replaces the header's
+  state line instead, so the faders never move under the pointer.
 - **Not linked**: drawing, title, one line of help, one button (searching, not found, reconnecting,
   released).
 - **M90**: "Unverified" in the header; 9 Bands.

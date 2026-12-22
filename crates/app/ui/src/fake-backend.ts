@@ -60,6 +60,7 @@ export function fakeBackend(initial: View = linkedView()) {
         show({ bands: view.bands.map((b, i) => (i === action.index ? { ...b, gain_db: action.gain_db } : b)) });
     },
     setAutostart: (autostart) => show({ autostart }),
+    captureHotkey: () => {},
   };
   return { ...backend, sent, show };
 }

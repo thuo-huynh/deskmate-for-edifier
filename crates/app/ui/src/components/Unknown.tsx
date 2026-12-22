@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { View } from "../bridge";
 import type { Strings } from "../strings";
 import { Button } from "./ui/button";
@@ -6,6 +6,7 @@ import { Button } from "./ui/button";
 /** An Unknown Speaker: what was read, and no controls (ADR 0005). */
 export function Unknown({ view, t }: { view: View; t: Strings }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [view.report]);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <p className="leading-normal text-muted">{t.unknown_body}</p>

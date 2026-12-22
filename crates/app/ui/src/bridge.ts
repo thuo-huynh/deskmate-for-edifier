@@ -77,4 +77,6 @@ export interface Backend {
   subscribe(listener: (view: View) => void): () => void;
   act(action: Action): void;
   setAutostart(on: boolean): void;
+  /** True while a new Hotkey is being recorded. */
+  captureHotkey(on: boolean): void;
 }

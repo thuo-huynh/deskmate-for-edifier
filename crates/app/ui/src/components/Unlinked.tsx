@@ -7,7 +7,7 @@ export function Unlinked({ view, t, act }: { view: View; t: Strings; act: (a: Ac
   const [title, body, button] = {
     searching: [t.search_title, t.search_body, ""],
     not_found: [t.not_found_title, t.not_found_body, t.retry],
-    reconnecting: [`${t.reconnecting}…`, t.reconnect_body, ""],
+    reconnecting: [`${t.reconnecting}…`, `${t.reconnect_body}\n\n${t.not_found_body}`, ""],
     released: [t.released, t.released_body, t.take_back],
     linked: ["", "", ""],
   }[view.link];

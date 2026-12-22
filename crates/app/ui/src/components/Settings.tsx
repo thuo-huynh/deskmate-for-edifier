@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Action, View } from "../bridge";
 import type { Strings } from "../strings";
 import { Pills } from "./Pills";
@@ -13,8 +13,25 @@ export function combination(e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shift
   return [...modifiers, key[1] ?? key[2] ?? key[3]].join("+");
 }
 
-function Hotkey({ label, keys, t, onChange }: { label: string; keys: string; t: Strings; onChange: (k: string) => void }) {
+function Hotkey({
+  label,
+  keys,
+  t,
+  onChange,
+  onCapture,
+}: {
+  label: string;
+  keys: string;
+  t: Strings;
+  onChange: (k: string) => void;
+  onCapture: (on: boolean) => void;
+}) {
   const [listening, setListening] = useState(false);
+  useEffect(() => {
+    if (!listening) return;
+    onCapture(true);
+    return () => onCapture(false);
+  }, [listening]);
   return (
     <div className="flex items-center gap-2.5">
       <span className="flex-1">{label}</span>
@@ -45,11 +62,13 @@ export function Settings({
   t,
   act,
   setAutostart,
+  captureHotkey,
 }: {
   view: View;
   t: Strings;
   act: (a: Action) => void;
   setAutostart: (on: boolean) => void;
+  captureHotkey: (on: boolean) => void;
 }) {
   const light = view.link === "linked" ? view.smart_light?.value : undefined;
   const { preset, input } = view.hotkeys;
@@ -79,22 +98,22 @@ export function Settings({
       <Pills
         label={t.language}
         options={[
-          { id: "en", label: "English" },
-          { id: "vi", label: "Tiếng Việt" },
+          { id: "en" as const, label: "English" },
+          { id: "vi" as const, label: "Tiếng Việt" },
         ]}
         selected={view.shown_language}
-        onPick={(language) => act({ type: "set_language", language: language as unknown as "en" | "vi" })}
+        onPick={(language) => act({ type: "set_language", language })}
       />
       <strong>{t.theme}</strong>
       <Pills
         label={t.theme}
         options={[
-          { id: "system", label: t.system },
-          { id: "light", label: t.light_theme },
-          { id: "dark", label: t.dark_theme },
+          { id: "system" as const, label: t.system },
+          { id: "light" as const, label: t.light_theme },
+          { id: "dark" as const, label: t.dark_theme },
         ]}
         selected={view.theme}
-        onPick={(theme) => act({ type: "set_theme", theme: theme as unknown as View["theme"] })}
+        onPick={(theme) => act({ type: "set_theme", theme })}
       />
       <label className="flex min-h-9 items-center gap-3">
         <strong className="flex-1">{t.startup}</strong>
@@ -106,8 +125,8 @@ export function Settings({
           className="relative h-[26px] w-11 appearance-none rounded-full bg-line-2 checked:bg-accent after:absolute after:top-[3px] after:left-[3px] after:size-5 after:rounded-full after:bg-white checked:after:left-[21px]"
         />
       </label>
-      <Hotkey label={t.hk_preset} keys={preset} t={t} onChange={(k) => act({ type: "set_hotkeys", preset: k, input })} />
-      <Hotkey label={t.hk_input} keys={input} t={t} onChange={(k) => act({ type: "set_hotkeys", preset, input: k })} />
+      <Hotkey onCapture={captureHotkey} label={t.hk_preset} keys={preset} t={t} onChange={(k) => act({ type: "set_hotkeys", preset: k, input })} />
+      <Hotkey onCapture={captureHotkey} label={t.hk_input} keys={input} t={t} onChange={(k) => act({ type: "set_hotkeys", preset, input: k })} />
       {view.link === "linked" && <Button onClick={() => act({ type: "release" })}>{t.release}</Button>}
       <span className="text-center text-[11px] text-muted">
         {view.speaker?.firmware && `${t.firmware} ${view.speaker.firmware} · `}

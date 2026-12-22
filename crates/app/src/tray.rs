@@ -171,6 +171,7 @@ pub fn create(app: &AppHandle, model: &TrayModel) -> tauri::Result<()> {
             id => {
                 if let Some(action) = action(id) {
                     crate::send(app, action);
+                    crate::redraw_tray(app);
                 }
             }
         })

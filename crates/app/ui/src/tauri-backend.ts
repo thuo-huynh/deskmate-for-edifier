@@ -10,6 +10,7 @@ export const tauriBackend: Backend = {
   },
   act: (action) => void invoke("act", { action }),
   setAutostart: (on) => void invoke("set_autostart", { on }),
+  captureHotkey: (on) => void invoke("capture_hotkey", { on }),
 };
 
 export const insideTauri = () => "__TAURI_INTERNALS__" in window;

@@ -75,6 +75,23 @@ fn set_autostart(on: bool, handle: AppHandle) -> Result<(), String> {
     result.map_err(|e| e.to_string())
 }
 
+/// A native check item ticks itself when clicked, so the menu is redrawn from the Speaker's state.
+fn redraw_tray(handle: &AppHandle) {
+    handle.state::<App>().applied.lock().unwrap().tray = None;
+    publish(handle);
+}
+
+/// While the window records a new Hotkey, the current ones must reach it, not fire.
+#[tauri::command]
+fn capture_hotkey(on: bool, handle: AppHandle) {
+    if on {
+        let _ = handle.global_shortcut().unregister_all();
+    } else {
+        handle.state::<App>().applied.lock().unwrap().hotkeys = None;
+        publish(&handle);
+    }
+}
+
 fn show_window(handle: &AppHandle) {
     if let Some(w) = handle.get_webview_window("main") {
         let _ = w.show();
@@ -165,10 +182,15 @@ fn main() {
             Some(vec!["--minimized"]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![get_view, act, set_autostart])
+        .invoke_handler(tauri::generate_handler![
+            get_view,
+            act,
+            set_autostart,
+            capture_hotkey
+        ])
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
-            let (action_sender, actions) = mpsc::channel(64);
+            let (action_sender, actions) = mpsc::channel(1024);
             let (snapshot_sender, mut snapshots) = watch::channel(Snapshot::default());
 
             let mut store = Store::in_memory();
@@ -198,12 +220,12 @@ fn main() {
             }
 
             publish(&handle);
-            if !minimized {
+            // Without a tray icon a hidden window could not be reached.
+            if !minimized || !handle.state::<App>().applied.lock().unwrap().has_tray {
                 show_window(&handle);
             }
             tauri::async_runtime::spawn(async move {
                 while snapshots.changed().await.is_ok() {
-                    snapshots.mark_unchanged();
                     let on_main = handle.clone();
                     let _ = handle.run_on_main_thread(move || publish(&on_main));
                 }
